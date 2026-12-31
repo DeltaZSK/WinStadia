@@ -36,7 +36,7 @@ public static class WinStadiaHid {
 '@
 
 # The IDs of the presented Xbox controller and DualShock 4.
-$ids = '045E:02FD', '054C:09CC'
+$ids = '045E:0B13', '054C:09CC'
 # Tells the presented controller apart from a real one.
 $serial = 'WinStadia'
 $statusReportId = 0xE1

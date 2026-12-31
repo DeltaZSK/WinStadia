@@ -12,7 +12,7 @@ WinStadia is a HID transport minidriver at the bottom of the Stadia controller's
 
 The two builds differ only in the controller they present and in what sits above it.
 
-- The Xbox build presents an Xbox One S controller on Bluetooth. Its INF puts the inbox filter driver xinputhid on top, the way Microsoft's INF does for the real thing, and xinputhid turns it into an XInput device.
+- The Xbox build presents an Xbox Series X|S controller on Bluetooth. Its INF puts the inbox filter driver xinputhid on top, the way Microsoft's INF does for the real thing, and xinputhid turns it into an XInput device.
 - The DualShock 4 build presents a DualShock 4 on USB, with nothing on top. Games and Steam read it as raw HID.
 
 Below the driver both builds are the same. On USB it replaces hidusb and talks to the interrupt endpoints through WinUSB. On Bluetooth it sits on top of the inbox HID over GATT driver and reads input reports from it the way the HID class driver would. Rumble goes around that driver, through the private Bluetooth interface it uses itself.
@@ -54,7 +54,7 @@ flowchart TB
 | Options (left) | View | Share |
 | Menu (right) | Menu | Options |
 | Stadia | Xbox button | PS |
-| Capture | unmapped | touchpad click |
+| Capture | Share | touchpad click |
 | Assistant | unmapped | unmapped |
 
 ## Limits
@@ -62,7 +62,7 @@ flowchart TB
 - The report format xinputhid expects is undocumented. The Xbox build copies a real controller, and a Windows update could break that.
 - Rumble over Bluetooth calls a private Windows interface by vtable slot, recovered on build 26200 and seen working on 26220 and 26300. A Windows update could break that too; the cable is unaffected.
 - Everything sees the presented controller, including Steam Input, browsers and Google's web tool for switching firmware. Uninstall before using that.
-- Assistant is unmapped in both builds, Capture in the Xbox build. The DualShock 4 build has no motion sensors, touchpad or light bar.
+- Assistant is unmapped in both builds. The DualShock 4 build has no motion sensors, touchpad or light bar.
 - Games see an ordinary controller, with no kernel code or injection involved. What anti-cheat makes of it is still not guaranteed.
 - 64-bit Windows 11 only.
 

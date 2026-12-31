@@ -5,33 +5,39 @@
 #include "winstadia.h"
 
 #define REPORT_ID_GAMEPAD 0x01
-#define REPORT_ID_GUIDE 0x02
 #define REPORT_ID_RUMBLE 0x03
 #define REPORT_ID_BATTERY 0x04
 
-// Controls: the payload of the gamepad input report, followed by the guide
-// button, which travels in a report of its own.
+// Controls: the payload of the gamepad input report.
 //   [0..8] left X, left Y, right X, right Y: 16 bit little endian, centered
 //          at 0x8000, Y grows downwards
 //   [8..12] left, right trigger: 10 bit little endian
 //   [12] d-pad hat: 1 = up, clockwise to 8 = up-left, 0 = released
-//   [13] Menu, View, RB, LB, Y, X, B, A (bit 7..0)
-//   [14] RS click, LS click (bit 1..0)
-//   [15] Xbox button
-#define GAMEPAD_LEN 15
-#define GUIDE_INDEX GAMEPAD_LEN
+//   [13] RB, LB, Y, X, B, A (bit 7, 6, 4, 3, 1, 0)
+//   [14] RS click, LS click, Xbox button, Menu, View, RT, LT
+//        (bit 6, 5, 4, 3, 2, 1, 0)
+//   [15] Share (bit 0)
+#define GAMEPAD_LEN 16
 
-#define B13_MENU 0x80
-#define B13_VIEW 0x40
-#define B13_RB 0x20
-#define B13_LB 0x10
-#define B13_Y 0x08
-#define B13_X 0x04
+#define B13_RB 0x80
+#define B13_LB 0x40
+#define B13_Y 0x10
+#define B13_X 0x08
 #define B13_B 0x02
 #define B13_A 0x01
 
-#define B14_RS 0x02
-#define B14_LS 0x01
+#define B14_RS 0x40
+#define B14_LS 0x20
+#define B14_GUIDE 0x10
+#define B14_MENU 0x08
+#define B14_VIEW 0x04
+#define B14_RT 0x02
+#define B14_LT 0x01
+
+#define B15_SHARE 0x01
+
+#define STADIA_B2_R2 0x08
+#define STADIA_B2_L2 0x04
 
 // Rumble output report: [1] motor enable mask, [2] left trigger, [3] right
 // trigger, [4] strong, [5] weak, each 0..100, [6..9] timing, which the Stadia
@@ -49,7 +55,8 @@
 #define BATTERY_SOURCE_RECHARGEABLE (2 << 2)
 #define BATTERY_LEVEL_FULL 3
 
-// Taken from an Xbox One S controller connected over Bluetooth.
+// Taken from an Xbox Series X|S controller connected over Bluetooth, plus
+// the battery and status reports below, which are not part of the original.
 const UCHAR PadReportDescriptor[] = {
     0x05, 0x01,        // Usage Page (Generic Desktop)
     0x09, 0x05,        // Usage (Game Pad)
@@ -67,16 +74,16 @@ const UCHAR PadReportDescriptor[] = {
     0xC0,              //   End Collection
     0x09, 0x01,        //   Usage (Pointer)
     0xA1, 0x00,        //   Collection (Physical)
-    0x09, 0x33,        //     Usage (Rx)
-    0x09, 0x34,        //     Usage (Ry)
+    0x09, 0x32,        //     Usage (Z)
+    0x09, 0x35,        //     Usage (Rz)
     0x15, 0x00,        //     Logical Minimum (0)
     0x27, 0xFF, 0xFF, 0x00, 0x00,  //     Logical Maximum (65535)
     0x95, 0x02,        //     Report Count (2)
     0x75, 0x10,        //     Report Size (16)
     0x81, 0x02,        //     Input (Data,Var,Abs)
     0xC0,              //   End Collection
-    0x05, 0x01,        //   Usage Page (Generic Desktop)
-    0x09, 0x32,        //   Usage (Z)
+    0x05, 0x02,        //   Usage Page (Simulation Controls)
+    0x09, 0xC5,        //   Usage (Brake)
     0x15, 0x00,        //   Logical Minimum (0)
     0x26, 0xFF, 0x03,  //   Logical Maximum (1023)
     0x95, 0x01,        //   Report Count (1)
@@ -87,8 +94,8 @@ const UCHAR PadReportDescriptor[] = {
     0x75, 0x06,        //   Report Size (6)
     0x95, 0x01,        //   Report Count (1)
     0x81, 0x03,        //   Input (Const,Var,Abs)
-    0x05, 0x01,        //   Usage Page (Generic Desktop)
-    0x09, 0x35,        //   Usage (Rz)
+    0x05, 0x02,        //   Usage Page (Simulation Controls)
+    0x09, 0xC4,        //   Usage (Accelerator)
     0x15, 0x00,        //   Logical Minimum (0)
     0x26, 0xFF, 0x03,  //   Logical Maximum (1023)
     0x95, 0x01,        //   Report Count (1)
@@ -119,33 +126,29 @@ const UCHAR PadReportDescriptor[] = {
     0x81, 0x03,        //   Input (Const,Var,Abs)
     0x05, 0x09,        //   Usage Page (Button)
     0x19, 0x01,        //   Usage Minimum (0x01)
-    0x29, 0x0A,        //   Usage Maximum (0x0A)
+    0x29, 0x0F,        //   Usage Maximum (0x0F)
     0x15, 0x00,        //   Logical Minimum (0)
     0x25, 0x01,        //   Logical Maximum (1)
     0x75, 0x01,        //   Report Size (1)
-    0x95, 0x0A,        //   Report Count (10)
+    0x95, 0x0F,        //   Report Count (15)
     0x81, 0x02,        //   Input (Data,Var,Abs)
     0x15, 0x00,        //   Logical Minimum (0)
     0x25, 0x00,        //   Logical Maximum (0)
-    0x75, 0x06,        //   Report Size (6)
+    0x75, 0x01,        //   Report Size (1)
     0x95, 0x01,        //   Report Count (1)
     0x81, 0x03,        //   Input (Const,Var,Abs)
-    0x05, 0x01,        //   Usage Page (Generic Desktop)
-    0x09, 0x80,        //   Usage (Sys Control)
-    0x85, 0x02,        //   Report ID (2)
-    0xA1, 0x00,        //   Collection (Physical)
-    0x09, 0x85,        //     Usage (Sys Main Menu)
-    0x15, 0x00,        //     Logical Minimum (0)
-    0x25, 0x01,        //     Logical Maximum (1)
-    0x95, 0x01,        //     Report Count (1)
-    0x75, 0x01,        //     Report Size (1)
-    0x81, 0x02,        //     Input (Data,Var,Abs)
-    0x15, 0x00,        //     Logical Minimum (0)
-    0x25, 0x00,        //     Logical Maximum (0)
-    0x75, 0x07,        //     Report Size (7)
-    0x95, 0x01,        //     Report Count (1)
-    0x81, 0x03,        //     Input (Const,Var,Abs)
-    0xC0,              //   End Collection
+    0x05, 0x0C,        //   Usage Page (Consumer)
+    0x0A, 0xB2, 0x00,  //   Usage (Record)
+    0x15, 0x00,        //   Logical Minimum (0)
+    0x25, 0x01,        //   Logical Maximum (1)
+    0x95, 0x01,        //   Report Count (1)
+    0x75, 0x01,        //   Report Size (1)
+    0x81, 0x02,        //   Input (Data,Var,Abs)
+    0x15, 0x00,        //   Logical Minimum (0)
+    0x25, 0x00,        //   Logical Maximum (0)
+    0x75, 0x07,        //   Report Size (7)
+    0x95, 0x01,        //   Report Count (1)
+    0x81, 0x03,        //   Input (Const,Var,Abs)
     0x05, 0x0F,        //   Usage Page (PID Page)
     0x09, 0x21,        //   Usage (0x21)
     0x85, 0x03,        //   Report ID (3)
@@ -190,6 +193,7 @@ const UCHAR PadReportDescriptor[] = {
     0x95, 0x01,        //     Report Count (1)
     0x91, 0x02,        //     Output (Data,Var,Abs)
     0xC0,              //   End Collection
+    // Not part of the original: the battery report, as on the One S.
     0x85, 0x04,        //   Report ID (4)
     0x05, 0x06,        //   Usage Page (Generic Dev)
     0x09, 0x20,        //   Usage (Battery Strength)
@@ -209,16 +213,16 @@ const UCHAR PadReportDescriptor[] = {
 
 const USHORT PadReportDescriptorLength = sizeof(PadReportDescriptor);
 const USHORT PadVendorId = 0x045E;
-const USHORT PadProductId = 0x02FD;
-const USHORT PadVersion = 0x0903;
+const USHORT PadProductId = 0x0B13;
+const USHORT PadVersion = 0x0509;
 const WCHAR PadManufacturer[] = L"Microsoft";
 const WCHAR PadProduct[] = L"Xbox Wireless Controller";
 
 const UCHAR PadIdleControls[PAD_CONTROLS_MAX] = {0x00, 0x80, 0x00, 0x80, 0x00, 0x80, 0x00, 0x80};
 
-const UCHAR PadInputReportIds[] = {REPORT_ID_GAMEPAD, REPORT_ID_GUIDE, REPORT_ID_BATTERY};
+const UCHAR PadInputReportIds[] = {REPORT_ID_GAMEPAD, REPORT_ID_BATTERY};
 const UCHAR PadInputReportCount = ARRAYSIZE(PadInputReportIds);
-const ULONG PadBatteryReports = 1 << 2;
+const ULONG PadBatteryReports = 1 << 1;
 
 // Wired, and for as long as the charge is unknown, it reads as powered by
 // USB; that is also what games saw before the driver knew better.
@@ -243,8 +247,8 @@ PutUshort(UCHAR *Target, ULONG Value)
 }
 
 // The buttons carry the same letters in the same places. Options and Menu
-// become View and Menu, Stadia the Xbox button. Capture and Assistant have no
-// counterpart.
+// become View and Menu, Stadia the Xbox button, Capture the Share button.
+// Assistant has no counterpart.
 VOID
 PadMapControls(const UCHAR *Stadia, UCHAR *Controls)
 {
@@ -261,16 +265,20 @@ PadMapControls(const UCHAR *Stadia, UCHAR *Controls)
         PutUshort(Controls + 8 + 2 * i, (ULONG)(Stadia[8 + i] * 4 + (Stadia[8 + i] >> 6)));
     }
     Controls[12] = Stadia[1] < STADIA_HAT_RELEASED ? Stadia[1] + 1 : 0;
-    Controls[13] = (UCHAR)(BIT(b2, STADIA_B2_MENU, B13_MENU) |
-                           BIT(b2, STADIA_B2_OPTIONS, B13_VIEW) |
-                           BIT(b3, STADIA_B3_R1, B13_RB) |
+    Controls[13] = (UCHAR)(BIT(b3, STADIA_B3_R1, B13_RB) |
                            BIT(b3, STADIA_B3_L1, B13_LB) |
                            BIT(b3, STADIA_B3_Y, B13_Y) |
                            BIT(b3, STADIA_B3_X, B13_X) |
                            BIT(b3, STADIA_B3_B, B13_B) |
                            BIT(b3, STADIA_B3_A, B13_A));
-    Controls[14] = (UCHAR)(BIT(b2, STADIA_B2_RS, B14_RS) | BIT(b3, STADIA_B3_LS, B14_LS));
-    Controls[GUIDE_INDEX] = BIT(b2, STADIA_B2_STADIA, 1);
+    Controls[14] = (UCHAR)(BIT(b2, STADIA_B2_RS, B14_RS) |
+                           BIT(b3, STADIA_B3_LS, B14_LS) |
+                           BIT(b2, STADIA_B2_STADIA, B14_GUIDE) |
+                           BIT(b2, STADIA_B2_MENU, B14_MENU) |
+                           BIT(b2, STADIA_B2_OPTIONS, B14_VIEW) |
+                           BIT(b2, STADIA_B2_R2, B14_RT) |
+                           BIT(b2, STADIA_B2_L2, B14_LT));
+    Controls[15] = BIT(b2, STADIA_B2_CAPTURE, B15_SHARE);
 }
 
 ULONG
@@ -279,9 +287,6 @@ PadChangedReports(const UCHAR *Old, const UCHAR *New)
     ULONG changed = 0;
     if (!RtlEqualMemory(Old, New, GAMEPAD_LEN)) {
         changed |= 1 << 0;
-    }
-    if (Old[GUIDE_INDEX] != New[GUIDE_INDEX]) {
-        changed |= 1 << 1;
     }
     return changed;
 }
@@ -294,9 +299,6 @@ PadBuildInputReport(PDEVICE_CONTEXT Context, UCHAR ReportId, PUCHAR Report)
     case REPORT_ID_GAMEPAD:
         RtlCopyMemory(Report + 1, Context->Controls, GAMEPAD_LEN);
         return 1 + GAMEPAD_LEN;
-    case REPORT_ID_GUIDE:
-        Report[1] = Context->Controls[GUIDE_INDEX];
-        return 2;
     case REPORT_ID_BATTERY:
         Report[1] = BatteryState(Context);
         return 2;
