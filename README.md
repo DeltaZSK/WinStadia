@@ -62,7 +62,7 @@ flowchart TB
 - The report format xinputhid expects is undocumented. The Xbox build copies a real controller, and a Windows update could break that.
 - Rumble over Bluetooth calls a private Windows interface by vtable slot, recovered on build 26200 and seen working on 26220 and 26300. A Windows update could break that too; the cable is unaffected.
 - Everything sees the presented controller, including Steam Input, browsers and Google's web tool for switching firmware. Uninstall before using that.
-- Assistant is unmapped in both builds. The DualShock 4 build has no motion sensors, touchpad or light bar.
+- Assistant is unmapped in both builds. Capture acts as the Xbox Share button in the Xbox build. The DualShock 4 build has no motion sensors, touchpad or light bar.
 - Games see an ordinary controller, with no kernel code or injection involved. What anti-cheat makes of it is still not guaranteed.
 - 64-bit Windows 11 only.
 
